@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
+from collections.abc import Callable
 from types import TracebackType
 from typing import Any
 
 import httpx
 
 from . import _dispatch as d
+from . import ciba
 from . import types as t
 from ._core import (
     PROTOCOLS,
@@ -28,7 +32,7 @@ from ._core import (
     unsupported_protocol_error,
 )
 from ._dispatch import MethodSpec
-from .exceptions import AuthorizerConnectionError
+from .exceptions import AuthorizerConnectionError, AuthorizerError
 
 
 class AsyncAuthorizerClient:
@@ -395,6 +399,73 @@ class AsyncAuthorizerClient:
         """
         body = build_token_body(self._config.client_id, req)
         return t.GetTokenResponse.from_dict(await self._oauth_form("/oauth/token", body))
+
+    # -- OpenID CIBA: human approval (Authorizer 2.5.0+) ------------------ #
+    # SERVER-SIDE ONLY. client_id is the agent's service account, registered
+    # for CIBA (backchannel_token_delivery_mode="poll").
+    async def request_approval(self, req: t.ApprovalRequest) -> t.ApprovalRequestResponse:
+        """Ask a user to approve one action. The user gets a link to
+        Authorizer's approval page; poll with :meth:`poll_approval`."""
+        body = ciba.build_approval_body(self._config.client_id, req)
+        res = await self._oauth_form("/oauth/bc-authorize", body)
+        return t.ApprovalRequestResponse.from_dict(res)
+
+    async def poll_approval(
+        self,
+        auth_req_id: str,
+        *,
+        client_secret: str | None = None,
+        client_assertion: str | None = None,
+        client_assertion_type: str | None = None,
+    ) -> t.ApprovalPollResult:
+        """Poll once. ``pending``/``slow_down`` mean poll again (after the
+        interval, plus 5 seconds for ``slow_down``)."""
+        body = ciba.build_poll_body(
+            self._config.client_id,
+            auth_req_id,
+            client_secret,
+            client_assertion,
+            client_assertion_type,
+        )
+        try:
+            res = await self._oauth_form("/oauth/token", body)
+        except AuthorizerError as e:
+            status = ciba.poll_error_status(e)
+            if status is None:
+                raise
+            return t.ApprovalPollResult(status=status)
+        return t.ApprovalPollResult(status="approved", tokens=t.ApprovalTokens.from_dict(res))
+
+    async def require_approval(
+        self,
+        req: t.ApprovalRequest,
+        on_requested: Callable[[t.ApprovalRequestResponse], None] | None = None,
+    ) -> t.ApprovalTokens:
+        """Ask a user to approve one action and wait: requests it, then polls
+        at the server's interval (adding 5 seconds on slow_down). Returns the
+        tokens; raises :class:`AuthorizerError` if denied or expired."""
+        started = await self.request_approval(req)
+        if on_requested:
+            on_requested(started)
+        interval = started.interval or 5
+        deadline = time.monotonic() + started.expires_in + interval
+        while time.monotonic() < deadline:
+            await asyncio.sleep(interval)
+            res = await self.poll_approval(
+                started.auth_req_id,
+                client_secret=req.client_secret,
+                client_assertion=req.client_assertion,
+                client_assertion_type=req.client_assertion_type,
+            )
+            if res.status == "approved" and res.tokens is not None:
+                return res.tokens
+            if res.status == "denied":
+                raise AuthorizerError("The user denied the request", code="access_denied")
+            if res.status == "expired":
+                raise AuthorizerError("The request expired", code="expired_token")
+            if res.status == "slow_down":
+                interval += 5
+        raise AuthorizerError("The request expired", code="expired_token")
 
     async def revoke_token(self, req: t.RevokeTokenRequest) -> t.GenericResponse:
         if not req.refresh_token or not req.refresh_token.strip():

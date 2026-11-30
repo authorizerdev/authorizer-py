@@ -16,6 +16,8 @@ GRANT_TYPE_AUTHORIZATION_CODE = "authorization_code"
 GRANT_TYPE_REFRESH_TOKEN = "refresh_token"
 GRANT_TYPE_CLIENT_CREDENTIALS = "client_credentials"
 GRANT_TYPE_TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
+# OpenID CIBA (human approval), poll mode — server-side only. Authorizer 2.5.0+.
+GRANT_TYPE_CIBA = "urn:openid:params:grant-type:ciba"
 
 # RFC 8693 token-type URNs for subject_token_type / actor_token_type.
 TOKEN_TYPE_ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
@@ -824,6 +826,8 @@ class CreateClientRequest(_Request):
     # allowed_scopes must contain at least one non-empty scope.
     allowed_scopes: list[str]
     description: str | None = None
+    # "poll" lets the client use CIBA (human approval). Authorizer 2.5.0+.
+    backchannel_token_delivery_mode: str | None = None
 
 
 @dataclass
@@ -833,6 +837,9 @@ class UpdateClientRequest(_Request):
     description: str | None = None
     allowed_scopes: list[str] | None = None
     is_active: bool | None = None
+    # "poll" enables CIBA, "" disables it, None leaves it unchanged.
+    # Authorizer 2.5.0+.
+    backchannel_token_delivery_mode: str | None = None
 
 
 @dataclass
@@ -1452,6 +1459,8 @@ class Client:
     description: str | None = None
     allowed_scopes: list[str] = field(default_factory=list)
     is_active: bool = False
+    # "poll" when the client may use CIBA, None otherwise. Authorizer 2.5.0+.
+    backchannel_token_delivery_mode: str | None = None
     created_at: int | None = None
     updated_at: int | None = None
 
@@ -1813,3 +1822,64 @@ class OrgDomainChallenge:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> OrgDomainChallenge:
         return cls(**_known(cls, data))
+
+
+# --------------------------------------------------------------------------- #
+# OpenID CIBA: human approval for agent actions (Authorizer 2.5.0+).
+# SERVER-SIDE ONLY: these authenticate the agent's service account.
+# --------------------------------------------------------------------------- #
+@dataclass
+class ApprovalRequest:
+    """Ask a user to approve one action (CIBA backchannel request)."""
+
+    # Must include "openid".
+    scope: str
+    # Shown to the user as the agent's own words; up to 64 characters.
+    binding_message: str
+    # The one API the token is for (its aud). Never Authorizer itself.
+    resource: str
+    # Exactly one of login_hint (the user's id) or id_token_hint.
+    login_hint: str | None = None
+    id_token_hint: str | None = None
+    # RFC 9396 authorization details; types must be enabled on the server.
+    authorization_details: list[dict[str, Any]] | None = None
+    # Seconds; may only shorten the request.
+    requested_expiry: int | None = None
+    # Agent credentials: a client secret, or an RFC 7523 client assertion.
+    client_secret: str | None = None
+    client_assertion: str | None = None
+    client_assertion_type: str | None = None
+
+
+@dataclass
+class ApprovalRequestResponse:
+    auth_req_id: str = ""
+    expires_in: int = 0
+    interval: int = 5
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ApprovalRequestResponse:
+        return cls(**_known(cls, data))
+
+
+@dataclass
+class ApprovalTokens:
+    access_token: str = ""
+    token_type: str = ""
+    expires_in: int = 0
+    id_token: str = ""
+    scope: str = ""
+    authorization_details: list[dict[str, Any]] | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ApprovalTokens:
+        return cls(**_known(cls, data))
+
+
+@dataclass
+class ApprovalPollResult:
+    """One poll's outcome. ``status`` is pending, slow_down, approved,
+    denied or expired; ``tokens`` is set when approved."""
+
+    status: str = "pending"
+    tokens: ApprovalTokens | None = None

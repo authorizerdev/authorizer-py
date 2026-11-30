@@ -5,11 +5,13 @@ from __future__ import annotations
 from .admin_client import AuthorizerAdminClient
 from .async_admin_client import AsyncAuthorizerAdminClient
 from .async_client import AsyncAuthorizerClient
+from .ciba import ApprovedActionCheck, check_approved_action
 from .client import AuthorizerClient
 from .exceptions import AuthorizerConnectionError, AuthorizerError
 from .types import (
     CLIENT_ASSERTION_TYPE_JWT_BEARER,
     GRANT_TYPE_AUTHORIZATION_CODE,
+    GRANT_TYPE_CIBA,
     GRANT_TYPE_CLIENT_CREDENTIALS,
     GRANT_TYPE_REFRESH_TOKEN,
     GRANT_TYPE_TOKEN_EXCHANGE,
@@ -23,6 +25,10 @@ from .types import (
     AdminLoginRequest,
     AdminMeta,
     AdminSignupRequest,
+    ApprovalPollResult,
+    ApprovalRequest,
+    ApprovalRequestResponse,
+    ApprovalTokens,
     AuditLog,
     AuditLogsResponse,
     AuthToken,
@@ -170,6 +176,13 @@ from .types import (
 __version__ = "0.1.0"
 
 __all__ = [
+    "ApprovalPollResult",
+    "ApprovalRequest",
+    "ApprovalRequestResponse",
+    "ApprovalTokens",
+    "ApprovedActionCheck",
+    "GRANT_TYPE_CIBA",
+    "check_approved_action",
     "AddEmailTemplateRequest",
     "AddOrgMemberRequest",
     "AddTrustedIssuerRequest",
