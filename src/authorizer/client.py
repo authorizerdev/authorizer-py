@@ -412,6 +412,8 @@ class AuthorizerClient:
             if status is None:
                 raise
             return t.ApprovalPollResult(status=status)
+        if not res.get("access_token"):
+            raise AuthorizerError("CIBA token response has no access_token")
         return t.ApprovalPollResult(status="approved", tokens=t.ApprovalTokens.from_dict(res))
 
     def require_approval(
@@ -438,7 +440,8 @@ class AuthorizerClient:
             if res.status == "approved" and res.tokens is not None:
                 return res.tokens
             if res.status == "denied":
-                raise AuthorizerError("The user denied the request", code="access_denied")
+                # access_denied also covers a user revoked after approving.
+                raise AuthorizerError("The request was denied", code="access_denied")
             if res.status == "expired":
                 raise AuthorizerError("The request expired", code="expired_token")
             if res.status == "slow_down":

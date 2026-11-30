@@ -88,6 +88,26 @@ with AuthorizerClient(
 
 > **Note (Authorizer >= v2.4.10):** FGA conditions — `FgaTupleInput.condition` on admin tuple writes, `FgaTuple.condition` on reads, and `CheckPermissionsRequest.context` — need a 2.4.10 or newer server.
 
+> **Note (Authorizer >= v2.5.0):** the client admin methods (`create_client`, `update_client`, `get_client`, `clients`, `rotate_client_secret`) read `backchannel_token_delivery_mode`, so over GraphQL they need a 2.5.0 or newer server. Setting it over REST or gRPC needs `authorizer-proto` 0.4.0 or newer; with an older package the SDK raises instead of silently dropping it.
+
+**Human approval for agent actions (OpenID CIBA, server-side only, 2.5.0+).** An agent's service account asks a user to approve one action and gets a 5-minute token bound to it:
+
+```python
+from authorizer import AuthorizerClient, ApprovalRequest, check_approved_action
+
+with AuthorizerClient(AGENT_CLIENT_ID, "https://auth.example.com") as agent:
+    tokens = agent.require_approval(ApprovalRequest(
+        client_secret=AGENT_CLIENT_SECRET,
+        scope="openid payments:write",
+        login_hint=user_id,
+        binding_message="Pay $40 to Acme Corp",
+        resource="https://api.example.com/payments",
+        authorization_details=[{"type": "payment_initiation", "amount": 40, "currency": "USD"}],
+    ))  # raises AuthorizerError(code="access_denied" | "expired_token" | ...)
+```
+
+At your API, after verifying the JWT, `check_approved_action(claims, resource=..., agent=..., matches_authorization_details=...)` checks it is a CIBA approval for this API, from that agent, covering this operation. Record `claims["ciba"]["req"]` until `exp` if the action must happen once. Guide: https://docs.authorizer.dev/enterprise/ciba
+
 > **Note (Authorizer >= v2.4.0):** MFA is on by default, so `login`/`signup` withhold the access token and answer `"Proceed to mfa setup"` with `should_show_totp_screen=True`. Either walk the user through setup (`totp_mfa_setup`, `email_otp_mfa_setup`, …) or skip it. The MFA session is identified by a cookie, so **`skip_mfa_setup` must be called on the same client instance** that did the login/signup:
 >
 > ```python

@@ -27,6 +27,7 @@ from ._core import (
     unsupported_protocol_error,
 )
 from ._dispatch import MethodSpec
+from .ciba import check_delivery_mode_supported
 from .exceptions import AuthorizerConnectionError
 
 
@@ -304,10 +305,12 @@ class AuthorizerAdminClient:
     # -- clients (service accounts / machine identities) ------------------- #
     def create_client(self, req: t.CreateClientRequest) -> t.CreateClientResponse:
         """The returned client_secret is shown ONCE and can never be retrieved again."""
+        check_delivery_mode_supported(self._config.protocol, req)
         res = self._invoke("create_client", d.ADMIN["create_client"], req.to_dict())
         return t.CreateClientResponse.from_dict(res or {})
 
     def update_client(self, req: t.UpdateClientRequest) -> t.Client:
+        check_delivery_mode_supported(self._config.protocol, req)
         res = self._invoke("update_client", d.ADMIN["update_client"], req.to_dict())
         return t.Client.from_dict(res or {})
 

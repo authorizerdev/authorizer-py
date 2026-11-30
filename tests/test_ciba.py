@@ -225,3 +225,61 @@ def test_check_approved_action_refuses(change):
 def test_check_requires_details_matcher():
     out = check_approved_action(CLAIMS, resource="https://api.example.com/payments", agent="agent")
     assert not out.ok
+
+
+def test_check_refuses_token_without_details_when_matcher_given():
+    claims = {k: v for k, v in CLAIMS.items() if k != "authorization_details"}
+    out = check_approved_action(
+        claims,
+        resource="https://api.example.com/payments",
+        agent="agent",
+        matches_authorization_details=_matches,
+    )
+    assert not out.ok
+
+
+def test_check_accepts_token_without_details_when_no_matcher():
+    claims = {k: v for k, v in CLAIMS.items() if k != "authorization_details"}
+    out = check_approved_action(
+        claims, resource="https://api.example.com/payments", agent="agent", binding_message=MSG
+    )
+    assert out.ok
+
+
+@respx.mock
+def test_poll_approved_without_access_token_is_an_error():
+    respx.post(f"{BASE}/oauth/token").mock(return_value=Response(200, json={}))
+    with AuthorizerClient("agent", BASE) as c:
+        with pytest.raises(AuthorizerError):
+            c.poll_approval("r1")
+
+
+@pytest.mark.parametrize("protocol", ["rest", "grpc"])
+def test_delivery_mode_not_silently_dropped(protocol, monkeypatch):
+    from authorizer import _proto
+    from authorizer import types as t
+    from authorizer.admin_client import AuthorizerAdminClient
+
+    monkeypatch.setattr(_proto, "admin_message_has_field", lambda *_: False)
+    with AuthorizerAdminClient(BASE, "admin", protocol=protocol, grpc_endpoint="localhost:1") as a:
+        with pytest.raises(AuthorizerError, match="authorizer-proto 0.4.0"):
+            a.create_client(
+                t.CreateClientRequest(
+                    name="x", allowed_scopes=["openid"], backchannel_token_delivery_mode="poll"
+                )
+            )
+        with pytest.raises(AuthorizerError, match="authorizer-proto 0.4.0"):
+            a.update_client(t.UpdateClientRequest(id="c1", backchannel_token_delivery_mode=""))
+
+
+def test_delivery_mode_unset_is_never_refused():
+    from authorizer import types as t
+    from authorizer.ciba import check_delivery_mode_supported
+
+    check_delivery_mode_supported("grpc", t.CreateClientRequest(name="x", allowed_scopes=["a"]))
+    check_delivery_mode_supported(
+        "graphql",
+        t.CreateClientRequest(
+            name="x", allowed_scopes=["a"], backchannel_token_delivery_mode="poll"
+        ),
+    )

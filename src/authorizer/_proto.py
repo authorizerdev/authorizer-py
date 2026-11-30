@@ -18,6 +18,13 @@ def _load_pb2() -> tuple[Any, Any]:
     return admin_pb2, authorizer_pb2
 
 
+def admin_message_has_field(message_name: str, field_name: str) -> bool:
+    """Report whether the installed admin proto message has a field."""
+    admin_pb2, _ = _load_pb2()
+    message = getattr(admin_pb2, message_name, None)
+    return message is not None and field_name in message.DESCRIPTOR.fields_by_name
+
+
 def _response_message_cls(grpc_method: str, admin: bool) -> Any:
     """Resolve the proto *response* message class for an RPC by its method name.
 

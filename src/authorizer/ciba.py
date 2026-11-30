@@ -12,6 +12,26 @@ from typing import Any
 from . import types as t
 from .exceptions import AuthorizerError
 
+_DELIVERY_MODE_FIELD = "backchannel_token_delivery_mode"
+
+
+def check_delivery_mode_supported(protocol: str, req: Any) -> None:
+    """Refuse to silently drop ``backchannel_token_delivery_mode``.
+
+    REST and gRPC go through the installed ``authorizer-proto`` messages, which
+    carry the field from 0.4.0. With an older package the value would be
+    dropped on the way out and the client would quietly stay without CIBA.
+    """
+    if protocol == "graphql" or getattr(req, _DELIVERY_MODE_FIELD, None) is None:
+        return
+    from ._proto import admin_message_has_field
+
+    if not admin_message_has_field("CreateClientRequest", _DELIVERY_MODE_FIELD):
+        raise AuthorizerError(
+            f"{_DELIVERY_MODE_FIELD} over {protocol} needs authorizer-proto 0.4.0 or "
+            "newer; upgrade it or use protocol='graphql'"
+        )
+
 # OAuth error codes the CIBA token endpoint uses for request states.
 _POLL_STATUS = {
     "authorization_pending": "pending",
@@ -93,6 +113,10 @@ def check_approved_action(
     """Check already-verified access-token claims against the action a
     resource server is about to perform.
 
+    The token stays valid for its lifetime (5 minutes): to make the action
+    happen once, record ``claims["ciba"]["req"]`` (or ``jti``) until ``exp`` and
+    refuse a token you have already acted on.
+
     Verify the JWT's signature, ``iss`` and ``exp`` against Authorizer's JWKS
     with your JWT library first. This then checks the token is a CIBA approval
     (``ciba`` claim) for this API (``aud``), acting for the expected agent
@@ -110,6 +134,10 @@ def check_approved_action(
     act = claims.get("act")
     if not isinstance(act, dict) or act.get("sub") != agent:
         return ApprovedActionCheck(False, "act.sub is not the expected agent")
+    if "authorization_details" not in claims and matches_authorization_details is not None:
+        # A matcher means "this operation needs approved details": a token
+        # approved without any (binding message only) must not pass it.
+        return ApprovedActionCheck(False, "the token carries no authorization_details to match")
     if "authorization_details" in claims:
         details = claims["authorization_details"]
         if not isinstance(details, list):
