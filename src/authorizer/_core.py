@@ -371,5 +371,8 @@ def parse_oauth_response(status: int, body: bytes) -> dict[str, Any]:
         message = str(
             payload.get("error_description") or payload.get("error") or f"HTTP {status}"
         )
-        raise AuthorizerError(message, status=status)
+        code = payload.get("error")
+        raise AuthorizerError(
+            message, status=status, code=code if isinstance(code, str) else None
+        )
     return payload

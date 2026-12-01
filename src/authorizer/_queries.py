@@ -313,7 +313,10 @@ ADMIN_FGA_EXPAND = (
 # Machine-agent-identity admin ops: clients (service accounts), trusted
 # issuers, organizations, org SSO connections, SCIM endpoints.
 # --------------------------------------------------------------------------- #
-CLIENT_FRAGMENT = "id client_id name description allowed_scopes is_active created_at updated_at"
+CLIENT_FRAGMENT = (
+    "id client_id name description allowed_scopes is_active "
+    "backchannel_token_delivery_mode created_at updated_at"
+)
 TRUSTED_ISSUER_FRAGMENT = (
     "id service_account_id name issuer_url key_source_type jwks_url expected_aud "
     "subject_claim allowed_subjects issuer_type is_active spiffe_refresh_hint_seconds "
