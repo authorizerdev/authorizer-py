@@ -12,26 +12,6 @@ from typing import Any
 from . import types as t
 from .exceptions import AuthorizerError
 
-_DELIVERY_MODE_FIELD = "backchannel_token_delivery_mode"
-
-
-def check_delivery_mode_supported(protocol: str, req: Any) -> None:
-    """Refuse to silently drop ``backchannel_token_delivery_mode``.
-
-    REST and gRPC go through the installed ``authorizer-proto`` messages, which
-    carry the field from 0.4.0. With an older package the value would be
-    dropped on the way out and the client would quietly stay without CIBA.
-    """
-    if protocol == "graphql" or getattr(req, _DELIVERY_MODE_FIELD, None) is None:
-        return
-    from ._proto import admin_message_has_field
-
-    if not admin_message_has_field("CreateClientRequest", _DELIVERY_MODE_FIELD):
-        raise AuthorizerError(
-            f"{_DELIVERY_MODE_FIELD} over {protocol} needs authorizer-proto 0.4.0 or "
-            "newer; upgrade it or use protocol='graphql'"
-        )
-
 # OAuth error codes the CIBA token endpoint uses for request states.
 _POLL_STATUS = {
     "authorization_pending": "pending",

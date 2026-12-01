@@ -252,34 +252,3 @@ def test_poll_approved_without_access_token_is_an_error():
     with AuthorizerClient("agent", BASE) as c:
         with pytest.raises(AuthorizerError):
             c.poll_approval("r1")
-
-
-@pytest.mark.parametrize("protocol", ["rest", "grpc"])
-def test_delivery_mode_not_silently_dropped(protocol, monkeypatch):
-    from authorizer import _proto
-    from authorizer import types as t
-    from authorizer.admin_client import AuthorizerAdminClient
-
-    monkeypatch.setattr(_proto, "admin_message_has_field", lambda *_: False)
-    with AuthorizerAdminClient(BASE, "admin", protocol=protocol, grpc_endpoint="localhost:1") as a:
-        with pytest.raises(AuthorizerError, match="authorizer-proto 0.4.0"):
-            a.create_client(
-                t.CreateClientRequest(
-                    name="x", allowed_scopes=["openid"], backchannel_token_delivery_mode="poll"
-                )
-            )
-        with pytest.raises(AuthorizerError, match="authorizer-proto 0.4.0"):
-            a.update_client(t.UpdateClientRequest(id="c1", backchannel_token_delivery_mode=""))
-
-
-def test_delivery_mode_unset_is_never_refused():
-    from authorizer import types as t
-    from authorizer.ciba import check_delivery_mode_supported
-
-    check_delivery_mode_supported("grpc", t.CreateClientRequest(name="x", allowed_scopes=["a"]))
-    check_delivery_mode_supported(
-        "graphql",
-        t.CreateClientRequest(
-            name="x", allowed_scopes=["a"], backchannel_token_delivery_mode="poll"
-        ),
-    )

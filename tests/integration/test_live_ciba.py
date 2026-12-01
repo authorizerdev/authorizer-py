@@ -28,15 +28,13 @@ pytestmark = [
 
 URL = os.environ.get("AUTHORIZER_TEST_URL", "http://localhost:8091")
 CLIENT_ID = os.environ.get("AUTHORIZER_TEST_CLIENT_ID", "test-client")
+GRPC = os.environ.get("AUTHORIZER_TEST_GRPC", "localhost:9092")
 ADMIN_SECRET = os.environ.get("AUTHORIZER_ADMIN_SECRET", "admin")
 
 
-# GraphQL only: REST and gRPC responses are decoded through the published
-# authorizer-proto messages, which carry backchannel_token_delivery_mode from
-# authorizer-proto 0.4.0. Add "rest" (and "grpc") once that is the minimum.
-@pytest.mark.parametrize("protocol", ["graphql"])
+@pytest.mark.parametrize("protocol", ["graphql", "rest", "grpc"])
 def test_client_opt_in(protocol: str) -> None:
-    with AuthorizerAdminClient(URL, ADMIN_SECRET, protocol=protocol) as admin:
+    with AuthorizerAdminClient(URL, ADMIN_SECRET, protocol=protocol, grpc_endpoint=GRPC) as admin:
         created = admin.create_client(
             t.CreateClientRequest(
                 name=f"ciba-{protocol}",
